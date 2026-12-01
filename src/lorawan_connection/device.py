@@ -7,7 +7,7 @@ from typing import ClassVar
 
 from .callbacks import Unsubscribe, notify, subscribe
 from .downlink import Downlink, DownlinkError, SendDownlink
-from .events import AckEvent, DeviceDescriptor, DeviceEvent, StatusEvent
+from .events import AckEvent, DeviceDescriptor, DeviceEvent, StatusEvent, UplinkEvent
 
 
 class Device:
@@ -26,6 +26,7 @@ class Device:
         self._enqueuing = 0
         self._connection_generation = 0
         self._latest_status: StatusEvent | None = None
+        self._last_uplink: UplinkEvent | None = None
         self._receive_depth = 0
         self._notify_pending = False
 
@@ -33,6 +34,11 @@ class Device:
     def latest_status(self) -> StatusEvent | None:
         """The last received LoRaWAN device-status report, including its timestamp."""
         return self._latest_status
+
+    @property
+    def last_uplink(self) -> UplinkEvent | None:
+        """The last received uplink, including its timestamp and gateway receptions."""
+        return self._last_uplink
 
     @property
     def battery_level(self) -> float | None:
@@ -151,6 +157,9 @@ class Device:
         try:
             if isinstance(event, StatusEvent):
                 self._latest_status = event
+                self.notify()
+            elif isinstance(event, UplinkEvent):
+                self._last_uplink = event
                 self.notify()
             elif isinstance(event, AckEvent):
                 self._handle_ack(event)

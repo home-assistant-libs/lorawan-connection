@@ -40,6 +40,10 @@ so listeners see the complete update. Notify for valid reports even when values
 are unchanged. Models choose their own timestamp ordering
 and stale-data rules. The collection does not impose them.
 
+The base device stores every `UplinkEvent` as `device.last_uplink` before it calls
+the handler. It starts as `None`. Uplinks notify update listeners after the handler
+finishes, even when the model does not decode the payload.
+
 ## Read LoRaWAN device status
 
 The base device stores `StatusEvent` before calling your `handle_event()` method.
@@ -212,7 +216,7 @@ async def create_inventory(connection: Connection) -> DeviceCollection[Device]:
     return collection
 ```
 
-Generic devices retain reported LoRaWAN status without decoding application bytes.
+Generic devices retain the last uplink and LoRaWAN status without decoding application bytes.
 A battery value remains unknown until a usable status report arrives.
 
 Collections with registered models include only matching devices. A generic

@@ -252,14 +252,14 @@ def test_milesight_rejects_invalid_frames(
 
 
 @pytest.mark.parametrize(
-    ("payload", "notified"),
+    "payload",
     [
-        pytest.param("020310" + "0" * 12, False, id="other-channel"),
-        pytest.param("010310009435770000", True, id="fault-sentinel"),
-        pytest.param("01031000c2eb0b0000", False, id="out-of-range"),
+        pytest.param("020310" + "0" * 12, id="other-channel"),
+        pytest.param("010310009435770000", id="fault-sentinel"),
+        pytest.param("01031000c2eb0b0000", id="out-of-range"),
     ],
 )
-def test_s2102_non_current_records(payload: str, notified: bool) -> None:
+def test_s2102_non_current_records(payload: str) -> None:
     """Other channels, fault sentinels, and out-of-range values stay unread."""
     device = S2102(descriptor(S2102))
     listener = Mock()
@@ -273,7 +273,4 @@ def test_s2102_non_current_records(payload: str, notified: bool) -> None:
         )
     )
     assert device.illuminance is None
-    if notified:
-        listener.assert_called_once_with()
-    else:
-        listener.assert_not_called()
+    listener.assert_called_once_with()
