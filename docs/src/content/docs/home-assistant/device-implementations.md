@@ -305,6 +305,7 @@ needed. Do not build a second unique ID in the entity constructor.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, override
 
 from sensecap_lorawan import (
@@ -342,7 +343,7 @@ class SenseCapSensorDescription[DeviceT: SenseCapDevice](SensorEntityDescription
     """Select a typed measurement from the device model."""
 
     device_types: tuple[type[DeviceT], ...]
-    value_fn: Callable[[DeviceT], float | None]
+    value_fn: Callable[[DeviceT], float | datetime | None]
 
 
 DESCRIPTIONS: tuple[SenseCapSensorDescription[Any], ...] = (
@@ -387,6 +388,26 @@ DESCRIPTIONS: tuple[SenseCapSensorDescription[Any], ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    SenseCapSensorDescription[SenseCapDevice](
+        key="last_uplink",
+        translation_key="last_uplink",
+        device_types=(S2101, S2102, S2103),
+        value_fn=lambda device: (
+            event.received_at if (event := device.last_uplink) is not None else None
+        ),
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SenseCapSensorDescription[SenseCapDevice](
+        key="last_status",
+        translation_key="last_status",
+        device_types=(S2101, S2102, S2103),
+        value_fn=lambda device: (
+            event.received_at if (event := device.latest_status) is not None else None
+        ),
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
 )
 
 
@@ -421,7 +442,7 @@ class SenseCapSensor(LoRaWANEntity[SenseCapDevice], SensorEntity):
 
     @property
     @override
-    def native_value(self) -> float | None:
+    def native_value(self) -> float | datetime | None:
         """Return the last observed measurement."""
         return self.entity_description.value_fn(self.device)
 ```
@@ -430,6 +451,23 @@ Use Home Assistant's default names and icons for standard device classes.
 Temperature, humidity, illuminance, and battery need no custom translation key.
 Use translated names for distinctions such as “Soil temperature” or “Probe 1
 temperature”. Never include the device name in the entity name.
+
+Add these timestamp sensor names to the integration's `strings.json`:
+
+```json title="strings.json entity section"
+{
+  "entity": {
+    "sensor": {
+      "last_uplink": {"name": "Last uplink"},
+      "last_status": {"name": "Last status"}
+    }
+  }
+}
+```
+
+These sensors show the received time of the last uplink and status report.
+Each is unknown until its event arrives. The shared library notifies the
+coordinator for both event types, even when the model does not decode an uplink.
 
 Match native units to the decoded value. For example, SenseCAP reports atmospheric
 pressure in pascals. Set `native_unit_of_measurement=UnitOfPressure.PA` and, if

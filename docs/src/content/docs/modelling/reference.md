@@ -33,24 +33,28 @@ mapping is empty and its `handle_event()` does nothing.
 ### Status properties
 
 The collection delivers events through an internal receive method. It stores
-`StatusEvent` and resolves acknowledgements before calling `handle_event()`.
+`StatusEvent` and `UplinkEvent` and resolves acknowledgements before calling `handle_event()`.
 Overrides do not need to call `super().handle_event()`.
 
 | Property | Type | Meaning |
 | --- | --- | --- |
 | `latest_status` | `StatusEvent \| None` | Last received status event, including its timestamp. |
+| `last_uplink` | `UplinkEvent \| None` | Last received uplink, including its timestamp and gateway receptions. |
 | `battery_level` | `float \| None` | Battery percentage. `None` when unavailable or externally powered. |
 | `external_power_source` | `bool \| None` | External-power flag. `None` before the first status report. |
 | `downlink_margin` | `int \| None` | Device-reported SNR in dB for the received status request. |
 
-These read-only properties describe LoRaWAN MAC status. Application payload
+The status properties describe LoRaWAN MAC status. Application payload
 readings belong to the vendor model. A known zero battery level remains `0`.
 An unavailable reading clears the exposed battery level to `None`.
 
 Each received status replaces the previous report and schedules an update
-notification. Other events leave status unchanged. Reports are stored in delivery
-order. Use `latest_status.received_at` to inspect their age. State lasts for the
-model's lifetime and is not persisted across replacement or collection recreation.
+notification. Each received uplink replaces the previous uplink and also schedules
+an update notification, even if its payload is not decoded. Other event types leave
+these properties unchanged. Events are stored in delivery order, not timestamp order.
+Use `latest_status.received_at` or `last_uplink.received_at` to inspect their age.
+State lasts for the model's lifetime and is not persisted across replacement or
+collection recreation.
 
 ### add_update_listener(listener) -> Unsubscribe
 
@@ -76,9 +80,9 @@ are skipped, new listeners wait for the next notification, and failures are logg
 without stopping other listeners. Closed devices ignore notifications.
 
 During internal event delivery, notification calls are combined and delivered
-after `handle_event()` returns. A status report notifies automatically, even if the
-model handler does nothing. If the handler raises, the stored status still notifies
-listeners and the exception propagates.
+after `handle_event()` returns. A status report or uplink notifies automatically,
+even if the model handler does nothing. If the handler raises, the stored event still
+notifies listeners and the exception propagates.
 
 ### async_send_downlink(*, data, f_port, wait_for_ack=True, expires_at=None) -> None
 

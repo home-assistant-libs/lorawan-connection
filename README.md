@@ -59,6 +59,8 @@ The base device stores each `StatusEvent` before calling the model's `handle_eve
 Read `latest_status`, `battery_level`, `external_power_source`, and `downlink_margin`
 without implementing a status handler. These properties describe LoRaWAN MAC
 status; device-specific battery readings stay in the vendor model.
+It also stores each `UplinkEvent` as `last_uplink`. Both events start as `None`.
+Each received status or uplink notifies listeners after the model handler finishes.
 
 To list all devices without selecting model classes:
 

@@ -223,6 +223,7 @@ async def test_list_supported_models_only(
             "state": {
                 "temperature": None,
                 "humidity": None,
+                "last_uplink": None,
                 "latest_status": None,
                 "battery_level": None,
                 "external_power_source": None,
@@ -291,6 +292,10 @@ async def test_live_state_removal_and_disconnect(
         await _watch(parsed, SenseCapDeviceCollection.DEVICES)
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [row["type"] for row in rows] == ["added", "state", "state", "removed"]
+    uplink = rows[1]["state"].pop("last_uplink")
+    assert uplink["type"] == "up"
+    assert uplink["data"] == PAYLOAD.hex()
+    assert uplink["received_at"]
     assert rows[1]["state"] == {
         "temperature": 21.4,
         "humidity": 31.4,
@@ -306,6 +311,7 @@ async def test_live_state_removal_and_disconnect(
     assert status_state["downlink_margin"] == -4
     assert status_state["latest_status"]["type"] == "status"
     assert status_state["latest_status"]["received_at"]
+    assert status_state["last_uplink"] == uplink
     stop.assert_called_once()
     connection.close.assert_awaited_once()
 
@@ -528,6 +534,7 @@ def test_cli_reports_vendor_attributes_and_properties() -> None:
         "temperature": None,
         "humidity": None,
         "channels": {1: {"temperature": 20.0, "humidity": 40.0}},
+        "last_uplink": None,
         "latest_status": None,
         "battery_level": None,
         "external_power_source": None,
