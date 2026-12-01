@@ -1,6 +1,7 @@
 """Device notifications and declarative collection registration."""
 
 from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -264,11 +265,61 @@ def test_status_updates_without_model_super_or_notify() -> None:
     collection.handle_event(missing)
     assert device.latest_status is missing
     assert device.battery_level is None
-    assert listener.call_count == 2
+    assert listener.call_count == 3
     device.close()
     collection.handle_event(status)
     assert device.latest_status is missing
-    assert listener.call_count == 2
+    assert listener.call_count == 3
+
+
+def test_uplink_is_stored_before_handler_and_notifies_once() -> None:
+    class UplinkSensor(Sensor):
+        def handle_event(self, event: DeviceEvent) -> None:
+            if isinstance(event, UplinkEvent):
+                assert self.last_uplink is event
+                self.temperature = 21
+                self.notify()
+
+    collection = DeviceCollection(MockConnection(), [UplinkSensor])
+    collection.handle_event(inventory())
+    device = collection.devices[DESCRIPTOR.dev_eui]
+    assert device.last_uplink is None
+    seen: list[tuple[int, UplinkEvent | None]] = []
+    device.add_update_listener(
+        lambda: seen.append((device.temperature, device.last_uplink))
+    )
+    first = UplinkEvent(descriptor=DESCRIPTOR, received_at=NOW, data=b"first")
+    collection.handle_event(first)
+    assert seen == [(21, first)]
+
+    earlier = replace(first, received_at=NOW - timedelta(seconds=1), data=b"earlier")
+    collection.handle_event(earlier)
+    assert device.last_uplink is earlier
+    assert seen == [(21, first), (21, earlier)]
+    collection.handle_event(StatusEvent(descriptor=DESCRIPTOR, received_at=NOW))
+    assert device.last_uplink is earlier
+    device.close()
+    collection.handle_event(first)
+    assert device.last_uplink is earlier
+    assert len(seen) == 3
+
+
+def test_uplink_notification_survives_model_error() -> None:
+    class BrokenSensor(Sensor):
+        def handle_event(self, event: DeviceEvent) -> None:
+            if isinstance(event, UplinkEvent):
+                raise ValueError("bad vendor handler")
+
+    collection = DeviceCollection(MockConnection(), [BrokenSensor])
+    collection.handle_event(inventory())
+    device = collection.devices[DESCRIPTOR.dev_eui]
+    listener = Mock()
+    device.add_update_listener(listener)
+    event = UplinkEvent(descriptor=DESCRIPTOR, received_at=NOW, data=b"")
+    with pytest.raises(ValueError, match="bad vendor handler"):
+        collection.handle_event(event)
+    assert device.last_uplink is event
+    listener.assert_called_once_with()
 
 
 def test_status_notification_survives_model_error() -> None:
