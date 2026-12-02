@@ -1,6 +1,7 @@
 """Device notifications and declarative collection registration."""
 
 from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -269,6 +270,18 @@ def test_status_updates_without_model_super_or_notify() -> None:
     collection.handle_event(status)
     assert device.latest_status is missing
     assert listener.call_count == 2
+
+
+def test_older_status_does_not_replace_newer() -> None:
+    collection = Sensors(MockConnection())
+    collection.handle_event(inventory())
+    device = collection.devices[DESCRIPTOR.dev_eui]
+    status = StatusEvent(descriptor=DESCRIPTOR, received_at=NOW, margin=5)
+    collection.handle_event(status)
+    collection.handle_event(
+        replace(status, received_at=NOW - timedelta(days=1), historical=True)
+    )
+    assert device.latest_status is status
 
 
 def test_status_notification_survives_model_error() -> None:

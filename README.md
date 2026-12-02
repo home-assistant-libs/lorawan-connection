@@ -103,8 +103,9 @@ replays a SenseCAP S2101 capture and prints 21.4 °C and 31.4% humidity.
 
 Adapters load only when explicitly imported. Both supply inventory before live
 activity. Collections select models by catalog identity. Provision devices on the
-server before connecting. The application owns connection startup, recovery, and shutdown;
-missed telemetry is not replayed. Calling `close()` on either backend releases
+server before connecting. The application owns connection startup, recovery, and shutdown.
+Both backends deliver the last activity that the server stored, marked with
+`historical=True`. Missed telemetry is not replayed. Calling `close()` on either backend releases
 resources without notifying disconnect listeners.
 
 ChirpStack inventory and discovery methods raise library authentication and
@@ -135,8 +136,8 @@ pairs to filter devices. Custom backends must default `brands` to `None`.
 Version 0.13 renames subscription parameters from `callback` to `listener`.
 Update keyword arguments and custom backend implementations to match.
 
-ChirpStack drops retained events older than five seconds before each device stream
-starts. Keep server and client clocks synchronized. TTS supports separate Identity
+ChirpStack marks retained events older than five seconds before each device stream
+starts as historical. Keep server and client clocks synchronized. TTS supports separate Identity
 and Application Servers.
 
 ## Sending commands

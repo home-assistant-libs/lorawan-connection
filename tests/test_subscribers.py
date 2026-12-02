@@ -1,11 +1,14 @@
 """Brand-filtered delivery, removal fallback, and listener cleanup."""
 
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 from lorawan_connection import (
     DeviceDescriptor,
     DeviceEvent,
     EventType,
+    JoinEvent,
+    RemovedEvent,
     Unsubscribe,
     UplinkEvent,
 )
@@ -176,3 +179,53 @@ def test_deliver_ignores_unknown_devices() -> None:
     )
     registry.deliver(event, None)
     assert events == []
+
+
+def test_late_subscriber_receives_latest_activity() -> None:
+    subscribers = Subscribers()
+    now = datetime.now(UTC)
+    old = replace(uplink(FIRST), received_at=now - timedelta(hours=1))
+    new = replace(uplink(FIRST), received_at=now)
+    join = JoinEvent(
+        descriptor=FIRST,
+        received_at=now - timedelta(days=1),
+        dev_addr="01020304",
+        historical=True,
+    )
+    for event in (join, new, old):
+        subscribers.deliver(event, FIRST)
+    events: list[DeviceEvent] = []
+    subscribers.add(None, events.append, replay=(FIRST, SECOND))
+    assert [
+        (event.type, event.dev_eui, getattr(event, "historical", False))
+        for event in events
+    ] == [
+        (EventType.ADDED, FIRST.dev_eui, False),
+        (EventType.JOIN, FIRST.dev_eui, True),
+        (EventType.UPLINK, FIRST.dev_eui, True),
+        (EventType.ADDED, SECOND.dev_eui, False),
+    ]
+    assert events[2].received_at == now
+
+
+def test_known_history_is_not_delivered_again() -> None:
+    subscribers = Subscribers()
+    events: list[DeviceEvent] = []
+    subscribers.add(None, events.append)
+    live = uplink(FIRST)
+    subscribers.deliver(live, FIRST)
+    subscribers.deliver(replace(live, historical=True), FIRST)
+    subscribers.deliver(
+        replace(live, received_at=live.received_at - timedelta(1), historical=True),
+        FIRST,
+    )
+    assert events == [live]
+
+
+def test_removal_forgets_activity() -> None:
+    subscribers = Subscribers()
+    subscribers.deliver(uplink(FIRST), FIRST)
+    subscribers.deliver(RemovedEvent(descriptor=FIRST), FIRST)
+    events: list[DeviceEvent] = []
+    subscribers.add(None, events.append, replay=(FIRST,))
+    assert [event.type for event in events] == [EventType.ADDED]

@@ -1,6 +1,7 @@
 """The Things Stack registry, application traffic and lifecycle over gRPC."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -22,6 +23,7 @@ from lorawan_connection import (
     JoinEvent,
     LocationEvent,
     RemovedEvent,
+    StatusEvent,
     Unsubscribe,
     UpdatedEvent,
     UplinkEvent,
@@ -32,7 +34,17 @@ from lorawan_connection._subscribers import Subscribers
 
 from ._tts_api import Service, message
 
+_LOGGER = logging.getLogger(__name__)
 TTN_REGIONS = ("eu1", "nam1", "au1")
+_HISTORY_PATHS = [
+    "mac_state.recent_uplinks",
+    "session.dev_addr",
+    "session.started_at",
+    "last_dev_status_received_at",
+    "battery_percentage",
+    "power_state",
+    "downlink_margin",
+]
 
 
 class AuthenticationError(Exception):
@@ -121,6 +133,7 @@ class TTSConnection:
         self._access = Service(self._identity_channel, "ApplicationAccess")
         self._application = Service(self.channel, "AppAs")
         self._events = Service(self._identity_channel, "Events")
+        self._network = Service(self.channel, "NsEndDeviceRegistry")
 
     async def applications(self) -> dict[str, str]:
         """Validate the key and return accessible application IDs and names."""
@@ -201,6 +214,7 @@ class TTSConnection:
             await self.refresh()
             if self.error is not None:
                 raise self.error
+            await asyncio.gather(*(self._load_history(eui) for eui in self.devices))
             self.available = True
             self._tasks.append(asyncio.create_task(self._poll()))
         except BaseException as error:
@@ -275,6 +289,76 @@ class TTSConnection:
                 elif descriptor != previous[eui]:
                     self._emit(UpdatedEvent(descriptor=descriptor), previous[eui])
             self._completed_refresh = self._refresh_generation
+
+    async def _load_history(self, eui: str) -> None:
+        """Emit the last uplink, join and status that the Network Server keeps."""
+        try:
+            device = await self._network.Get(
+                message(
+                    "GetEndDeviceRequest",
+                    end_device_ids=self._ids[eui],
+                    field_mask={"paths": _HISTORY_PATHS},
+                ),
+                metadata=self.metadata,
+                timeout=15,
+            )
+        except grpc.RpcError as error:
+            _LOGGER.debug("No TTS history for %s: %s", eui, error.code().name)
+            return
+        descriptor = self.devices.get(eui)
+        if descriptor is None:
+            return
+        events: list[DeviceEvent] = []
+        if device.session.HasField("started_at"):
+            events.append(
+                JoinEvent(
+                    descriptor=descriptor,
+                    received_at=device.session.started_at.ToDatetime(tzinfo=UTC),
+                    dev_addr=device.session.dev_addr.hex(),
+                    historical=True,
+                )
+            )
+        uplinks = [
+            up
+            for up in device.mac_state.recent_uplinks
+            if up.payload.m_hdr.m_type in (2, 4)  # UNCONFIRMED_UP, CONFIRMED_UP
+            and up.HasField("received_at")
+        ]
+        if uplinks:
+            # The Network Server keeps the application payload encrypted.
+            events.append(
+                UplinkEvent(
+                    descriptor=descriptor,
+                    received_at=uplinks[-1].received_at.ToDatetime(tzinfo=UTC),
+                    data=b"",
+                    f_port=uplinks[-1].payload.mac_payload.f_port,
+                    receptions=tuple(
+                        GatewayReception(
+                            rx.gateway_ids.gateway_id or rx.gateway_ids.eui.hex(),
+                            rx.channel_rssi,
+                            rx.snr,
+                        )
+                        for rx in uplinks[-1].rx_metadata
+                    ),
+                    historical=True,
+                )
+            )
+        if device.HasField("last_dev_status_received_at"):
+            events.append(
+                StatusEvent(
+                    descriptor=descriptor,
+                    received_at=device.last_dev_status_received_at.ToDatetime(
+                        tzinfo=UTC
+                    ),
+                    margin=device.downlink_margin,
+                    external_power_source=device.power_state == 2,  # POWER_EXTERNAL
+                    battery_level_unavailable=not device.HasField("battery_percentage"),
+                    battery_level=device.battery_percentage.value * 100,
+                    historical=True,
+                )
+            )
+        for event in sorted(events, key=lambda event: event.received_at):
+            self._emit(event)
 
     async def _lifecycle(self) -> None:
         try:

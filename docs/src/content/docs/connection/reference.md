@@ -54,7 +54,7 @@ def handle_event(event: DeviceEvent) -> None:
 Inventory constructors require `descriptor` and accept an optional `received_at`,
 which defaults to the current UTC time. Their identity properties read from the
 descriptor. Activity constructors require `received_at` and accept a descriptor or
-explicit network and device identifiers. Explicit identifiers must match a supplied
+explicit network and device identifiers, and an optional `historical` flag. Explicit identifiers must match a supplied
 descriptor. Construction normalizes DevEUIs and rejects invalid ones.
 
 Timestamps and radio ranges are not validated by the dataclasses. Backends provide

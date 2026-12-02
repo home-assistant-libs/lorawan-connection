@@ -16,6 +16,8 @@ from lorawan_connection import (
     DownlinkError,
     EventType,
     GatewayReception,
+    JoinEvent,
+    StatusEvent,
     UplinkEvent,
 )
 from lorawan_connection.backend._tts_api import message
@@ -860,3 +862,77 @@ async def test_gateway_receptions(
     event = events[-1]
     assert isinstance(event, UplinkEvent)
     assert event.receptions == expected
+
+
+async def test_load_history(connection: TTSConnection) -> None:
+    """Restore the last join, data uplink and status from the Network Server."""
+    connection._network.Get = AsyncMock(
+        return_value=message(
+            "EndDevice",
+            ids=IDS,
+            session={
+                "dev_addr": bytes.fromhex("01020304"),
+                "started_at": datetime(2026, 1, 1, tzinfo=UTC),
+            },
+            mac_state={
+                "recent_uplinks": [
+                    {
+                        "payload": {"m_hdr": {"m_type": "JOIN_REQUEST"}},
+                        "received_at": datetime(2026, 1, 1, tzinfo=UTC),
+                    },
+                    {
+                        "payload": {
+                            "m_hdr": {"m_type": "UNCONFIRMED_UP"},
+                            "mac_payload": {"f_port": 3},
+                        },
+                        "received_at": datetime(2026, 1, 3, tzinfo=UTC),
+                        "rx_metadata": [
+                            {
+                                "gateway_ids": {"gateway_id": "gw"},
+                                "channel_rssi": -80,
+                                "snr": 7.5,
+                            }
+                        ],
+                    },
+                ]
+            },
+            last_dev_status_received_at=datetime(2026, 1, 2, tzinfo=UTC),
+            battery_percentage={"value": 0.5},
+            power_state="POWER_BATTERY",
+            downlink_margin=12,
+        )
+    )
+    await connection._load_history(EUI)
+    events = []
+    await connection.async_subscribe(brands=None, listener=events.append)
+    assert [type(event) for event in events[1:]] == [
+        JoinEvent,
+        StatusEvent,
+        UplinkEvent,
+    ]
+    assert all(event.historical for event in events[1:])
+    join, status, uplink = events[1:]
+    assert join.dev_addr == "01020304"
+    assert (status.margin, status.battery_level, status.external_power_source) == (
+        12,
+        50,
+        False,
+    )
+    assert not status.battery_level_unavailable
+    assert (uplink.data, uplink.f_port) == (b"", 3)
+    assert uplink.receptions == (GatewayReception("gw", -80, 7.5),)
+    request = connection._network.Get.await_args.args[0]
+    assert "mac_state.recent_uplinks" in request.field_mask.paths
+
+
+async def test_load_history_without_data(connection: TTSConnection) -> None:
+    """Skip devices without a session, uplinks or status, and failed reads."""
+    connection._network.Get = AsyncMock(return_value=message("EndDevice", ids=IDS))
+    await connection._load_history(EUI)
+    connection._network.Get.side_effect = grpc.aio.AioRpcError(
+        grpc.StatusCode.NOT_FOUND, (), (), "missing"
+    )
+    await connection._load_history(EUI)
+    events = []
+    await connection.async_subscribe(brands=None, listener=events.append)
+    assert [event.type for event in events] == [EventType.ADDED]

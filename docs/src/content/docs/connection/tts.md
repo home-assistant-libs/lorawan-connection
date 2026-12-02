@@ -121,7 +121,7 @@ An unknown-device uplink triggers inventory refresh before delivery. Raw uplinks
 join events, locations, positive and negative acknowledgements, and command failures
 map to shared library events. Encrypted application payloads are rejected because
 device libraries need plaintext bytes. Unsupported application messages are ignored.
-The adapter does not synthesize status, gateway transmission, or general log events.
+The adapter does not deliver live status, gateway transmission, or general log events.
 
 A failed stream withdraws availability and notifies disconnect listeners once.
 The application owns reconnection: close the failed adapter and create a replacement.
@@ -132,6 +132,13 @@ its tasks and closes both gRPC channels without notifying disconnect listeners.
 The TTS application stream has no readiness acknowledgement before its first
 message. Setup checks application read rights and the lifecycle stream. Device
 readings can remain unknown until the first uplink. Missed telemetry is not replayed.
+
+During startup, the adapter reads each device from the Network Server with
+`NsEndDeviceRegistry.Get`. It delivers the last join, the last data uplink, and the
+last status report as events with `historical=True`. The historical uplink has the
+gateway receptions and the port, but empty `data`, because the Network Server keeps
+the application payload encrypted. The status battery level is a percentage. A
+device that the Network Server cannot read gets no historical events.
 
 ## Commands and expiry
 

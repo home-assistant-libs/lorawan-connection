@@ -145,7 +145,7 @@ async def test_stream_decode_replay_and_disconnect(
     message: Message,
     stream_start_delay: int,
 ) -> None:
-    """Allow five seconds of history at each stream start. Drop older records."""
+    """Mark activity older than five seconds as historical. Drop older commands."""
     now = datetime.now(UTC).replace(microsecond=0) + timedelta(
         seconds=stream_start_delay
     )
@@ -196,11 +196,20 @@ async def test_stream_decode_replay_and_disconnect(
         with pytest.raises(ConnectionUnavailable, match="stream closed"):
             async for event in connection._read_stream(DESCRIPTOR.dev_eui):
                 await connection.handle_activity(event)
-    assert listener.call_count == 3
-    assert [call.args[0].received_at for call in listener.call_args_list] == [
-        now - timedelta(seconds=5),
-        now - timedelta(milliseconds=1),
-        now + timedelta(milliseconds=1),
+    history = kind in (
+        EventType.UPLINK,
+        EventType.JOIN,
+        EventType.STATUS,
+        EventType.LOCATION,
+    )
+    assert [
+        (call.args[0].received_at, call.args[0].historical)
+        for call in listener.call_args_list
+    ] == [
+        *([(now - timedelta(milliseconds=5001), True)] if history else []),
+        (now - timedelta(seconds=5), False),
+        (now - timedelta(milliseconds=1), False),
+        (now + timedelta(milliseconds=1), False),
     ]
     event = listener.call_args.args[0]
     assert event.type == kind

@@ -48,8 +48,8 @@ readings belong to the vendor model. A known zero battery level remains `0`.
 An unavailable reading clears the exposed battery level to `None`.
 
 Each received status replaces the previous report and schedules an update
-notification. Other events leave status unchanged. Reports are stored in delivery
-order. Use `latest_status.received_at` to inspect their age. State lasts for the
+notification. A status older than the stored report is ignored. Other events leave
+status unchanged. Use `latest_status.received_at` to inspect their age. State lasts for the
 model's lifetime and is not persisted across replacement or collection recreation.
 
 ### add_update_listener(listener) -> Unsubscribe

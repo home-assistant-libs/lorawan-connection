@@ -132,6 +132,11 @@ For activity from an unknown device, refresh inventory before delivery. Bound an
 buffer and define how stale events are discarded. Use server receipt timestamps
 when available, and document startup gaps and replay limitations.
 
+If the server stores earlier activity, deliver it with `historical=True` after the
+device's `ADDED` event. The shared subscriber helper keeps the newest uplink, join,
+status, and location of each device for later subscribers. It drops a historical
+event that is not newer than the stored event of the same type.
+
 If a descriptor's brand changes, notify subscribers that matched its old identity
 with `REMOVED`. Deliver the updated descriptor to subscribers matching its new
 identity. Later subscriptions must see only the current inventory.

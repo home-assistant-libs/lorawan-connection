@@ -150,8 +150,12 @@ class Device:
         self._receive_depth += 1
         try:
             if isinstance(event, StatusEvent):
-                self._latest_status = event
-                self.notify()
+                if (
+                    self._latest_status is None
+                    or event.received_at >= self._latest_status.received_at
+                ):
+                    self._latest_status = event
+                    self.notify()
             elif isinstance(event, AckEvent):
                 self._handle_ack(event)
             self.handle_event(event)
