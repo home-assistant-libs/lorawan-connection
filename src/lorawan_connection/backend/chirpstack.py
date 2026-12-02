@@ -208,7 +208,7 @@ class ChirpStackConnection:
     async def _list[T](
         self,
         method: Callable[..., Awaitable[Page[T]]],
-        request_class: type[Message],
+        request_class: Callable[..., Message],
         **kwargs: object,
     ) -> list[T]:
         for _ in range(2):
