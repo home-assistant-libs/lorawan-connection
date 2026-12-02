@@ -52,6 +52,8 @@ class _Event:
     network_id: str = ""
     dev_eui: str = ""
     descriptor: DeviceDescriptor | None = None
+    historical: bool = False
+    """The backend stored this event before the subscription started."""
 
     def __post_init__(self) -> None:
         if self.descriptor is not None:

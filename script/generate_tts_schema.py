@@ -58,6 +58,7 @@ def main() -> None:
                 "ttn/lorawan/v3/end_device_services.proto",
                 "ttn/lorawan/v3/events.proto",
                 "ttn/lorawan/v3/identityserver.proto",
+                "ttn/lorawan/v3/networkserver.proto",
             ],
             check=True,
         )

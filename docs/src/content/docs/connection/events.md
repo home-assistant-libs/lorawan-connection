@@ -18,6 +18,7 @@ Every event exposes these fields:
 | `received_at` | `datetime` | Time of the event. Inventory events default to creation time in UTC. Activity events use the server receipt time. |
 | `type` | `EventType` | Fixed by the event class. |
 | `descriptor` | `DeviceDescriptor \| None` | Inventory metadata, when available. |
+| `historical` | `bool` | Activity events only. `True` when the backend stored the event before the subscription started. Defaults to `False`. |
 
 All constructor arguments are keyword-only. Inventory events take `descriptor`
 and an optional `received_at`. Their `network_id` and `dev_eui` are properties of the descriptor.
@@ -232,6 +233,27 @@ activity for that device. The collection uses the descriptor to create its model
 then routes activity to it. Collections ignore activity for devices without a model.
 
 A backend only reports removals after a complete successful device-list refresh. An incomplete read must not make devices disappear.
+
+## Historical events
+
+Backends also deliver the last activity that the server stored before the
+subscription started. These events have `historical=True` and their original
+`received_at`. They follow the device's `ADDED` event. Use them to show the last
+uplink, join, status, or location after a restart.
+
+A subscriber that starts later receives the newest `UPLINK`, `JOIN`, `STATUS`, and
+`LOCATION` event of each device after its `ADDED` event. These replays also have
+`historical=True`, including events that were live when they first arrived.
+
+A historical event that is not newer than the last delivered event of the same
+type is dropped. Historical events can still arrive after newer events of another
+type, so compare `received_at` before you replace state.
+
+What a backend stores depends on the server. The
+[ChirpStack](/lorawan-connection/connection/chirpstack/) and
+[The Things Stack](/lorawan-connection/connection/tts/) pages list what each one
+supplies. A historical uplink can have empty `data` when the server does not keep
+the application payload.
 
 ## Connection ownership
 

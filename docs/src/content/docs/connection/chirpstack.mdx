@@ -49,13 +49,18 @@ Newly observed devices receive an `ADDED` event before their activity is deliver
 The internal API is a compatibility dependency, tested against ChirpStack 4.19.2 and
 Python bindings 4.19.0. It requires device event retention to be enabled. ChirpStack can
 send retained events when a stream opens, followed by live events. The backend records
-the local time before opening each device stream. It accepts server receipt timestamps
-at or after that time minus five seconds and drops older events. This also applies to
-devices discovered later.
+the local time before opening each device stream. Events at or after that time minus
+five seconds are live. Older uplink, join, status, and location events are delivered
+with `historical=True`. Older acknowledgements, gateway acknowledgements, and logs are
+dropped. This also applies to devices discovered later.
 
-Keep the client and ChirpStack clocks synchronized. The filter uses the Redis event
-ID's timestamp. Clock differences can drop new events or admit retained ones. Missed
-telemetry is not recovered.
+Historical uplinks include the application payload and the gateway receptions. By
+default, ChirpStack keeps the last 10 events of each device for 31 days. An event
+outside that window is not available.
+
+Keep the client and ChirpStack clocks synchronized. The cutoff uses the Redis event
+ID's timestamp. Clock differences can mark new events as historical or retained
+events as live. Missed telemetry is not recovered.
 
 ## API reference
 

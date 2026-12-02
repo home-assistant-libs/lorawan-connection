@@ -47,6 +47,9 @@ _MESSAGES = {
     "location": integration.LocationEvent,
 }
 
+# Stored acknowledgements and logs describe commands of an earlier session.
+_HISTORY = frozenset(("up", "join", "status", "location"))
+
 _EVENTS = {
     "up": (UplinkEvent, ("data", "f_port")),
     "join": (JoinEvent, ("dev_addr",)),
@@ -142,7 +145,7 @@ class ChirpStackConnection:
 
     Callbacks are synchronous. close() must be awaited by the connection owner.
     A failure marks the connection unavailable before notifying the owner, which
-    can create a fresh connection. No replay/history contract is provided.
+    can create a fresh connection.
     """
 
     stack_type = "chirpstack"
@@ -523,7 +526,8 @@ class ChirpStackConnection:
                 return
 
     async def _read_stream(self, dev_eui: str) -> AsyncIterator[DeviceEvent]:
-        # Remove this filter when ChirpStack supports disabling retained events.
+        # ChirpStack first replays its stored events. Events within five seconds
+        # of the stream start count as live, to cover the gap after the inventory.
         cutoff = datetime.now(UTC) - timedelta(seconds=5)
         async for item in self._internal_api.StreamDeviceEvents(
             api.StreamDeviceEventsRequest(dev_eui=dev_eui), metadata=self.metadata
@@ -536,7 +540,8 @@ class ChirpStackConnection:
                 recorded_at = datetime.fromtimestamp(
                     int(item.id.split("-", 1)[0]) / 1000, UTC
                 )
-                if recorded_at < cutoff:
+                historical = recorded_at < cutoff
+                if historical and item.description not in _HISTORY:
                     continue
                 message = Parse(item.body, message_class(), ignore_unknown_fields=True)
             except (ValueError, OverflowError, OSError, ParseError):
@@ -556,6 +561,7 @@ class ChirpStackConnection:
                 network_id=self.network_id,
                 dev_eui=dev_eui,
                 received_at=recorded_at,
+                historical=historical,
                 **values,
             )
         if dev_eui in self.devices:

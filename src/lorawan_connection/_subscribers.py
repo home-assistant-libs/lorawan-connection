@@ -1,11 +1,23 @@
 """Brand-filtered event subscriptions shared by the connections."""
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from .callbacks import Unsubscribe, notify
-from .events import AddedEvent, DeviceDescriptor, DeviceEvent, RemovedEvent
+from .events import (
+    AddedEvent,
+    DeviceDescriptor,
+    DeviceEvent,
+    EventType,
+    JoinEvent,
+    LocationEvent,
+    RemovedEvent,
+    StatusEvent,
+    UplinkEvent,
+)
+
+type _Activity = UplinkEvent | JoinEvent | StatusEvent | LocationEvent
 
 
 @dataclass(eq=False)
@@ -19,6 +31,7 @@ class Subscribers:
 
     def __init__(self) -> None:
         self._items: list[_Subscriber] = []
+        self._latest: dict[str, dict[EventType, _Activity]] = {}
 
     def add(
         self,
@@ -35,6 +48,13 @@ class Subscribers:
                 break
             if brands is None or (descriptor.stack, descriptor.brand_id) in brands:
                 notify([listener], AddedEvent(descriptor=descriptor))
+                for event in sorted(
+                    self._latest.get(descriptor.dev_eui, {}).values(),
+                    key=lambda event: event.received_at,
+                ):
+                    if subscriber not in self._items:
+                        break
+                    notify([listener], replace(event, historical=True))
 
         def unsubscribe() -> None:
             if subscriber in self._items:
@@ -53,6 +73,16 @@ class Subscribers:
         """Deliver an event to matching listeners, with a removal fallback."""
         if descriptor is None:
             return
+        if isinstance(event, RemovedEvent):
+            self._latest.pop(event.dev_eui, None)
+        elif isinstance(event, (UplinkEvent, JoinEvent, StatusEvent, LocationEvent)):
+            latest = self._latest.setdefault(event.dev_eui, {})
+            previous_event = latest.get(event.type)
+            if previous_event is None or event.received_at > previous_event.received_at:
+                latest[event.type] = event
+            elif event.historical:
+                # A restarted stream replays history that listeners already have.
+                return
         for subscriber in tuple(self._items):
             if subscriber not in self._items:
                 continue
@@ -72,5 +102,6 @@ class Subscribers:
                 )
 
     def clear(self) -> None:
-        """Drop every listener."""
+        """Drop every listener and the latest activity."""
         self._items.clear()
+        self._latest.clear()
